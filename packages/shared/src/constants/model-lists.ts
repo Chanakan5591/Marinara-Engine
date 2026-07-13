@@ -605,6 +605,13 @@ export const VIDEO_GENERATION_SOURCES: VideoGenSource[] = [
     defaultBaseUrl: "https://api.seedance2.ai",
     requiresApiKey: true,
   },
+  {
+    id: "falai",
+    name: "FAL.ai",
+    description: "Lightning fast generative media including Kling V3, WAN, and Veo.",
+    defaultBaseUrl: "https://queue.fal.run",
+    requiresApiKey: true,
+  },
 ];
 
 export const IMAGE_GENERATION_SOURCES: ImageGenSource[] = [
@@ -700,6 +707,13 @@ export const IMAGE_GENERATION_SOURCES: ImageGenSource[] = [
     requiresApiKey: true,
   },
   {
+    id: "falai",
+    name: "FAL.ai",
+    description: "High-performance inference for FLUX 2, Stable Diffusion, and other frontier image models.",
+    defaultBaseUrl: "https://fal.run",
+    requiresApiKey: true,
+  },
+  {
     id: "blockentropy",
     name: "Block Entropy",
     description: "Decentralised image generation network.",
@@ -759,6 +773,21 @@ const IMAGE_GEN_MODELS: KnownModel[] = [
   { id: "nai-diffusion-3", name: "NAI Diffusion 3 (Anime V3)", context: 0, maxOutput: 0 },
   // Pollinations (model-free, but include as placeholder)
   { id: "pollinations", name: "Pollinations (Auto)", context: 0, maxOutput: 0 },
+  // FAL.ai — FLUX 2 family
+  { id: "fal-ai/flux-2", name: "FLUX 2 Dev (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/flux-2/turbo", name: "FLUX 2 Turbo (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/flux-2/flash", name: "FLUX 2 Flash (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/flux-2-pro", name: "FLUX 2 Pro (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/flux-2-max", name: "FLUX 2 Max (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/flux-2-flex", name: "FLUX 2 Flex (FAL)", context: 0, maxOutput: 0 },
+  // FAL.ai — FLUX 1
+  { id: "fal-ai/flux/schnell", name: "FLUX.1 Schnell (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/flux-pro/v1.1", name: "FLUX 1.1 Pro (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/flux-pro/kontext/text-to-image", name: "FLUX.1 Kontext Pro (FAL)", context: 0, maxOutput: 0 },
+  // FAL.ai — Other image models
+  { id: "fal-ai/bytedance/seedream/v4.5/text-to-image", name: "Seedream V4.5 (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/qwen-image-2/pro/text-to-image", name: "Qwen Image 2 Pro (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/gemini-3-pro-image-preview", name: "Gemini 3 Pro Image (FAL)", context: 0, maxOutput: 0 },
 ];
 
 const VIDEO_GEN_MODELS: KnownModel[] = [
@@ -774,11 +803,27 @@ const VIDEO_GEN_MODELS: KnownModel[] = [
   { id: "alibaba/wan-2.7", name: "Alibaba WAN 2.7 (OpenRouter)", context: 0, maxOutput: 0 },
   { id: "seedance-2-0", name: "Seedance 2.0", context: 0, maxOutput: 0 },
   { id: "seedance-2-0-fast", name: "Seedance 2.0 Fast", context: 0, maxOutput: 0 },
+  // FAL.ai — Kling
+  { id: "fal-ai/kling-video/v3/pro/text-to-video", name: "Kling V3 Pro T2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/kling-video/v3/standard/text-to-video", name: "Kling V3 Std T2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/kling-video/v3/pro/image-to-video", name: "Kling V3 Pro I2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/kling-video/v3/standard/image-to-video", name: "Kling V3 Std I2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/kling-video/v2.6/pro/text-to-video", name: "Kling V2.6 Pro T2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/kling-video/v2.6/pro/image-to-video", name: "Kling V2.6 Pro I2V (FAL)", context: 0, maxOutput: 0 },
+  // FAL.ai — Other video models
+  { id: "fal-ai/veo3.1", name: "Veo 3.1 T2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/veo3.1/image-to-video", name: "Veo 3.1 I2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/wan/v2.7/text-to-video", name: "WAN 2.7 T2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/wan/v2.7/image-to-video", name: "WAN 2.7 I2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/bernini-r/text-to-video", name: "Bernini-R T2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/minimax/hailuo-2.3/pro/text-to-video", name: "Hailuo 2.3 Pro T2V (FAL)", context: 0, maxOutput: 0 },
+  { id: "fal-ai/bytedance/seedance/v1/pro/text-to-video", name: "Seedance 1.0 Pro T2V (FAL)", context: 0, maxOutput: 0 },
 ];
 
 export function inferVideoSource(model: string, baseUrl: string): string {
   const m = model.toLowerCase();
   const u = baseUrl.toLowerCase();
+  if (m === "falai" || m === "fal-ai" || m === "fal" || m.startsWith("fal-ai/") || u.includes("fal.run") || u.includes("fal.ai")) return "falai";
   if (m === "seedance" || m.startsWith("seedance-") || u.includes("seedance2.ai")) return "seedance";
   if (m === "openrouter" || u.includes("openrouter.ai")) return "openrouter";
   if (m.includes("/") && (m.includes("veo") || m.includes("wan"))) return "openrouter";
@@ -808,11 +853,13 @@ export function inferImageSource(model: string, baseUrl: string): string {
     m === "comfyui" ||
     m === "automatic1111" ||
     m === "runpod_comfyui" ||
-    m === "gemini_image"
+    m === "gemini_image" ||
+    m === "falai"
   ) {
     return m;
   }
   if (m === "drawthings") return "automatic1111";
+  if (m === "fal-ai" || m === "fal" || m.startsWith("fal-ai/") || u.includes("fal.run") || u.includes("fal.ai")) return "falai";
   if (u.includes("nano-gpt.com")) return "nanogpt";
   if (u.includes("openrouter.ai")) return "openrouter";
   if (u.includes("api.x.ai") || u.includes("x.ai")) return "xai";

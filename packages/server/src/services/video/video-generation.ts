@@ -62,6 +62,7 @@ const GOOGLE_VEO_POLL_INTERVAL_MS = readPositiveIntervalEnv("GOOGLE_VEO_VIDEO_PO
 const XAI_POLL_INTERVAL_MS = readPositiveIntervalEnv("XAI_VIDEO_POLL_INTERVAL_MS", 5_000);
 const OPENROUTER_POLL_INTERVAL_MS = readPositiveIntervalEnv("OPENROUTER_VIDEO_POLL_INTERVAL_MS", 10_000);
 const SEEDANCE_POLL_INTERVAL_MS = readPositiveIntervalEnv("SEEDANCE_VIDEO_POLL_INTERVAL_MS", 10_000);
+const FAL_POLL_INTERVAL_MS = readPositiveIntervalEnv("FAL_VIDEO_POLL_INTERVAL_MS", 10_000);
 
 type GoogleVeoImageEncoding = "inlineData" | "bytesBase64Encoded";
 type GoogleVeoResolution = "720p" | "1080p";
@@ -107,6 +108,11 @@ export async function generateVideo(
       generateSeedanceVideo(baseUrl, apiKey, { ...request, signal }),
     );
   }
+  if (resolvedService === "falai") {
+    return withVideoGenerationDeadline(request.signal, VIDEO_GEN_TIMEOUT, (signal) =>
+      generateFalAIVideo(baseUrl, apiKey, { ...request, signal }),
+    );
+  }
   throw new Error(`Unsupported video generation service: ${resolvedService || serviceHint || source}`);
 }
 
@@ -146,6 +152,9 @@ export function resolveVideoRequestDuration(
   }
   if (resolvedService === "seedance") {
     return Math.min(15, Math.max(4, durationSeconds));
+  }
+  if (resolvedService === "falai") {
+    return Math.min(10, Math.max(5, durationSeconds));
   }
   return durationSeconds;
 }
@@ -198,6 +207,9 @@ function normalizeVideoService(value: string): string {
   }
   if (normalized === "seedance" || normalized === "seedance2" || normalized === "seedance-2") {
     return "seedance";
+  }
+  if (normalized === "falai" || normalized === "fal-ai" || normalized === "fal") {
+    return "falai";
   }
   return normalized;
 }
@@ -701,6 +713,136 @@ async function generateSeedanceVideo(
   }
 
   throw new Error("Seedance video generation failed after retrying an opaque provider task failure");
+}
+
+const DEFAULT_FAL_VIDEO_MODEL = "fal-ai/kling-video/v3/pro/text-to-video";
+const FAL_QUEUE_BASE_URL = "https://queue.fal.run";
+
+async function generateFalAIVideo(
+  baseUrl: string,
+  apiKey: string,
+  request: VideoGenerationRequest,
+): Promise<VideoGenerationResult> {
+  if (!apiKey.trim()) throw new Error("FAL.ai video generation requires a FAL API key");
+
+  const endpointId = request.model?.trim() || DEFAULT_FAL_VIDEO_MODEL;
+  const effectiveBaseUrl = (baseUrl?.trim() || FAL_QUEUE_BASE_URL).replace(/\/+$/, "");
+  const submitUrl = `${effectiveBaseUrl}/${endpointId}`;
+
+  const falHeaders = {
+    "Content-Type": "application/json",
+    Authorization: `Key ${apiKey}`,
+  };
+
+  const input: Record<string, unknown> = {
+    prompt: request.prompt,
+    aspect_ratio: request.aspectRatio,
+    duration: String(Math.min(10, Math.max(5, Math.trunc(request.durationSeconds)))),
+  };
+
+  if (request.referenceImage) {
+    input.image_url = `data:${request.referenceImage.mimeType};base64,${stripDataUrl(request.referenceImage.base64)}`;
+  }
+
+  // 1. Submit to queue
+  const submitResp = await safeFetch(submitUrl, {
+    method: "POST",
+    headers: falHeaders,
+    body: JSON.stringify(input),
+    signal: request.signal,
+    policy: { allowLocal: false, allowLoopback: false, allowMdns: false, allowedProtocols: ["https:"] },
+    maxResponseBytes: 2 * 1024 * 1024,
+    decodeCompressedResponse: true,
+  });
+
+  if (!submitResp.ok) {
+    const errText = await submitResp.text().catch(() => "Unknown error");
+    throw new Error(`FAL.ai video queue submit failed (${submitResp.status}): ${formatProviderError(errText)}`);
+  }
+
+  const submitData = (await submitResp.json()) as {
+    request_id?: string;
+    status_url?: string;
+    response_url?: string;
+  };
+
+  const requestId = submitData.request_id;
+  const statusUrl = submitData.status_url;
+  const responseUrl = submitData.response_url;
+
+  if (!requestId || !statusUrl || !responseUrl) {
+    throw new Error("FAL.ai queue submit did not return request_id/status_url/response_url");
+  }
+
+  // 2. Poll for completion
+  while (true) {
+    await delayWithSignal(FAL_POLL_INTERVAL_MS, request.signal);
+
+    const pollResp = await safeFetch(`${statusUrl}?logs=1`, {
+      method: "GET",
+      headers: { Authorization: `Key ${apiKey}` },
+      signal: request.signal,
+      policy: { allowLocal: false, allowLoopback: false, allowMdns: false, allowedProtocols: ["https:"] },
+      maxResponseBytes: 2 * 1024 * 1024,
+      decodeCompressedResponse: true,
+    });
+
+    if (!pollResp.ok) {
+      throw new Error(`FAL.ai video status poll failed (${pollResp.status})`);
+    }
+
+    const pollData = (await pollResp.json()) as {
+      status: string;
+      error?: string;
+    };
+
+    if (pollData.status === "COMPLETED") {
+      break; // result ready
+    }
+    if (pollData.status === "FAILED" || pollData.error) {
+      throw new Error(`FAL.ai video generation failed: ${pollData.error || "unknown error"}`);
+    }
+    logger.debug("[video-gen/falai] poll status=%s for request %s", pollData.status, requestId);
+  }
+
+  // 3. Retrieve result
+  const resultResp = await safeFetch(responseUrl, {
+    method: "GET",
+    headers: { Authorization: `Key ${apiKey}` },
+    signal: request.signal,
+    policy: { allowLocal: false, allowLoopback: false, allowMdns: false, allowedProtocols: ["https:"] },
+    maxResponseBytes: MAX_VIDEO_RESPONSE_BYTES,
+    decodeCompressedResponse: true,
+  });
+
+  if (!resultResp.ok) {
+    throw new Error(`FAL.ai video result retrieval failed (${resultResp.status})`);
+  }
+
+  const resultData = (await resultResp.json()) as {
+    video?: { url?: string };
+  };
+
+  const videoUrl = resultData.video?.url;
+  if (!videoUrl) {
+    throw new Error("FAL.ai video response did not include a video URL");
+  }
+
+  // 4. Download video to base64
+  const videoResp = await safeFetch(videoUrl, {
+    signal: request.signal,
+    policy: { allowLocal: false, allowLoopback: false, allowedProtocols: ["https:"] },
+    maxResponseBytes: MAX_VIDEO_RESPONSE_BYTES,
+  });
+
+  if (!videoResp.ok) {
+    throw new Error(`FAL.ai: failed to download generated video (${videoResp.status})`);
+  }
+
+  const videoBuffer = Buffer.from(await videoResp.arrayBuffer());
+  const base64 = videoBuffer.toString("base64");
+
+  return { base64, mimeType: "video/mp4", ext: "mp4" };
 }
 
 function withVideoGenerationDeadline<T>(
