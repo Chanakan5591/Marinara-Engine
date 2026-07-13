@@ -48,6 +48,9 @@ const DEFAULT_OPENROUTER_VIDEO_MODEL = "google/veo-3.1";
 const DEFAULT_OPENROUTER_VIDEO_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_SEEDANCE_VIDEO_MODEL = "seedance-2-0";
 const DEFAULT_SEEDANCE_VIDEO_BASE_URL = "https://api.seedance2.ai";
+const DEFAULT_FAL_IMAGE_BASE_URL = "https://fal.run";
+const DEFAULT_FAL_VIDEO_BASE_URL = "https://queue.fal.run";
+const DEFAULT_FAL_VIDEO_MODEL = "fal-ai/kling-video/v3/pro/text-to-video";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -907,13 +910,15 @@ export async function connectionsRoutes(app: FastifyInstance) {
     const imgApiKey = conn.apiKey || "";
     const imgSource = conn.imageGenerationSource || imgModel;
     const imgServiceHint = conn.imageService || imgSource;
+    const isFalImage = inferImageSource(imgModel || "", baseUrl || "") === "falai";
+    const resolvedBaseUrl = baseUrl || (isFalImage ? DEFAULT_FAL_IMAGE_BASE_URL : providerDef?.defaultBaseUrl) || "";
     const imageDefaults = resolveConnectionImageDefaults(conn);
 
     const BASE_PROMPT = "plate of spaghetti with marinara sauce";
 
     const start = Date.now();
     try {
-      const result = await generateImage(imgSource, baseUrl, imgApiKey, imgServiceHint, {
+      const result = await generateImage(imgSource, resolvedBaseUrl, imgApiKey, imgServiceHint, {
         prompt: BASE_PROMPT,
         model: imgModel || undefined,
         imageEndpointId: (conn.imageEndpointId as string | undefined) ?? undefined,
@@ -968,6 +973,7 @@ export async function connectionsRoutes(app: FastifyInstance) {
     const isGoogleVeoVideo = videoSource === "google_veo" || videoServiceHint === "google_veo";
     const isOpenRouterVideo = videoSource === "openrouter" || videoServiceHint === "openrouter";
     const isSeedanceVideo = videoSource === "seedance" || videoServiceHint === "seedance";
+    const isFalVideo = videoSource === "falai" || videoServiceHint === "falai";
     const baseUrl = (
       conn.baseUrl ||
       (isXaiVideo
@@ -978,7 +984,9 @@ export async function connectionsRoutes(app: FastifyInstance) {
             ? DEFAULT_OPENROUTER_VIDEO_BASE_URL
             : isSeedanceVideo
               ? DEFAULT_SEEDANCE_VIDEO_BASE_URL
-              : providerDef?.defaultBaseUrl || DEFAULT_GEMINI_OMNI_VIDEO_BASE_URL)
+              : isFalVideo
+                ? DEFAULT_FAL_VIDEO_BASE_URL
+                : providerDef?.defaultBaseUrl || DEFAULT_GEMINI_OMNI_VIDEO_BASE_URL)
     ).replace(/\/+$/, "");
     const videoModel =
       conn.model ||
@@ -990,7 +998,9 @@ export async function connectionsRoutes(app: FastifyInstance) {
             ? DEFAULT_OPENROUTER_VIDEO_MODEL
             : isSeedanceVideo
               ? DEFAULT_SEEDANCE_VIDEO_MODEL
-              : DEFAULT_GEMINI_OMNI_VIDEO_MODEL);
+              : isFalVideo
+                ? DEFAULT_FAL_VIDEO_MODEL
+                : DEFAULT_GEMINI_OMNI_VIDEO_MODEL);
     const activeDefaults = isXaiVideo
       ? defaults.xai
       : isGoogleVeoVideo

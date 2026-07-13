@@ -125,6 +125,7 @@ const EXPLICIT_IMAGE_SOURCES = new Set([
   "automatic1111",
   "runpod_comfyui",
   "gemini_image",
+  "falai",
 ]);
 
 function normalizeExplicitImageSource(serviceHint: string): string {
@@ -214,6 +215,8 @@ export async function generateImage(
         return generateAutomatic1111(normalizedBaseUrl, scopedRequest, serviceHint);
       case "gemini_image":
         return generateViaChatCompletions(normalizedBaseUrl, apiKey, scopedRequest);
+      case "falai":
+        return generateFalAI(normalizedBaseUrl, apiKey, scopedRequest);
       default:
         // Fallback: try OpenAI-compatible endpoint
         return generateOpenAI(normalizedBaseUrl, apiKey, scopedRequest);
@@ -1350,6 +1353,83 @@ function collectNovelAiReferenceImages(request: ImageGenRequest): string[] {
         );
       }
     });
+}
+
+const DEFAULT_FAL_IMAGE_MODEL = "fal-ai/flux-2/flash";
+const FAL_IMAGE_BASE_URL = "https://fal.run";
+
+async function generateFalAI(
+  baseUrl: string,
+  apiKey: string,
+  request: ImageGenRequest,
+): Promise<ImageGenResult> {
+  if (!apiKey.trim()) throw new Error("FAL.ai image generation requires a FAL API key");
+  const endpointId = request.model?.trim() || DEFAULT_FAL_IMAGE_MODEL;
+  const effectiveBaseUrl = (baseUrl?.trim() || FAL_IMAGE_BASE_URL).replace(/\/+$/, "");
+  const url = `${effectiveBaseUrl}/${endpointId}`;
+
+  const body: Record<string, unknown> = {
+    prompt: request.prompt,
+    num_images: 1,
+    output_format: "png",
+    enable_safety_checker: false,
+  };
+
+  // FAL models use image_size as enum OR {width, height} object
+  if (request.width && request.height) {
+    body.image_size = { width: request.width, height: request.height };
+  }
+
+  // Reference image support via data URI
+  if (request.referenceImage) {
+    body.image_url = `data:image/png;base64,${request.referenceImage}`;
+  }
+
+  const resp = await imageFetch(
+    url,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Key ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+      signal: imageRequestSignal(request),
+    },
+    { allowLocal: request.allowLocalUrls },
+  );
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "Unknown error");
+    throw new Error(`FAL.ai image generation failed (${resp.status}): ${sanitizeErrorText(errText)}`);
+  }
+
+  const data = (await resp.json()) as {
+    images?: Array<{ url: string; content_type?: string }>;
+  };
+
+  const imageUrl = data.images?.[0]?.url;
+  if (!imageUrl) throw new Error("No image data in FAL.ai response");
+
+  // Download the CDN image to base64
+  const imgResp = await imageFetch(
+    imageUrl,
+    {
+      signal: imageRequestSignal(request),
+    },
+    { allowLocal: false },
+  );
+
+  if (!imgResp.ok) {
+    throw new Error(`FAL.ai: failed to download generated image (${imgResp.status})`);
+  }
+
+  const arrayBuffer = await imgResp.arrayBuffer();
+  const base64 = Buffer.from(arrayBuffer).toString("base64");
+  const contentType = data.images![0]!.content_type || "image/png";
+  const ext = contentType.includes("jpeg") ? "jpg" : "png";
+
+  return { base64, mimeType: contentType as string, ext };
 }
 
 function selectNovelAiDirectorReferenceSize(width: number, height: number): { width: number; height: number } {
