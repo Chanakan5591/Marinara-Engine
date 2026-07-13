@@ -720,6 +720,15 @@ export async function connectionsRoutes(app: FastifyInstance) {
         return { models: knownStabilityImageModels() };
       }
 
+      // FAL.ai does not expose a standard /models endpoint. Return the static list.
+      if (conn.provider === "image_generation" && imageSource === "falai") {
+        const { MODEL_LISTS } = await import("@marinara-engine/shared");
+        const models = MODEL_LISTS.image_generation
+          .filter((m) => m.id.startsWith("fal-ai/"))
+          .map((m) => ({ id: m.id, name: m.name }));
+        return { models };
+      }
+
       // ComfyUI: fetch checkpoints from object_info
       if (conn.provider === "image_generation" && imageSource === "comfyui") {
         const res = await safeFetch(`${baseUrl}/object_info/CheckpointLoaderSimple`, {
