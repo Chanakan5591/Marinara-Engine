@@ -14,8 +14,9 @@ const HEALTH_TIMEOUT_MS = parseIntegerEnv("DEV_SERVER_READY_TIMEOUT_MS", 120_000
 
 const pnpmCliPath = process.env.npm_execpath;
 const npmUserAgent = process.env.npm_config_user_agent ?? "";
+const isJsFile = pnpmCliPath && (pnpmCliPath.endsWith(".js") || pnpmCliPath.endsWith(".cjs") || pnpmCliPath.endsWith(".mjs"));
 const useCurrentPnpm =
-  Boolean(pnpmCliPath) && (npmUserAgent.startsWith("pnpm/") || basename(pnpmCliPath ?? "").startsWith("pnpm"));
+  Boolean(pnpmCliPath) && isJsFile && (npmUserAgent.startsWith("pnpm/") || basename(pnpmCliPath ?? "").startsWith("pnpm"));
 const pnpmCommand = useCurrentPnpm ? process.execPath : "pnpm";
 const pnpmBaseArgs = useCurrentPnpm && pnpmCliPath ? [pnpmCliPath] : [];
 const children = new Set();
