@@ -598,6 +598,24 @@ export async function connectionsRoutes(app: FastifyInstance) {
     const conn = await storage.getWithKey(req.params.id);
     if (!conn) return reply.status(404).send({ error: "Connection not found" });
 
+    const fetchFalModels = async (allowedCategories: string[]) => {
+      try {
+        const res = await safeFetch("https://api.fal.ai/v1/models?limit=500", {
+          policy: localUrlPolicyForProvider(conn.provider, "falai"),
+          maxResponseBytes: 5 * 1024 * 1024,
+        });
+        if (res.ok) {
+          const data = await res.json() as { models?: Array<{ endpoint_id?: string; metadata?: { display_name?: string; category?: string } }> };
+          const models = (data.models || [])
+            .filter((m) => allowedCategories.includes(m.metadata?.category || ""))
+            .map((m) => ({ id: m.endpoint_id ?? "", name: m.metadata?.display_name ?? m.endpoint_id ?? "" }))
+            .filter((m) => m.id);
+          if (models.length > 0) return models;
+        }
+      } catch {}
+      return null;
+    };
+
     try {
       // Claude (Subscription) has no remote /models endpoint — return the
       // curated static list for the subscription path.
@@ -624,6 +642,12 @@ export async function connectionsRoutes(app: FastifyInstance) {
       }
 
       if (conn.provider === "video_generation") {
+        const { MODEL_LISTS, inferVideoSource } = await import("@marinara-engine/shared");
+        const videoSource = inferVideoSource(conn.model || "", conn.baseUrl || "");
+        if (videoSource === "falai") {
+          const dynamicModels = await fetchFalModels(["text-to-video", "image-to-video", "video-to-video"]);
+          if (dynamicModels) return { models: dynamicModels };
+        }
         const models = MODEL_LISTS.video_generation.map((m) => ({ id: m.id, name: m.name }));
         return { models };
       }
@@ -727,8 +751,12 @@ export async function connectionsRoutes(app: FastifyInstance) {
         return { models: knownStabilityImageModels() };
       }
 
-      // FAL.ai does not expose a standard /models endpoint. Return the static list.
+      // FAL.ai does not expose a standard /models endpoint on the inference URL.
+      // Fetch dynamic models from their platform catalog, fallback to static.
       if (conn.provider === "image_generation" && imageSource === "falai") {
+        const dynamicModels = await fetchFalModels(["text-to-image", "image-to-image"]);
+        if (dynamicModels) return { models: dynamicModels };
+
         const { MODEL_LISTS } = await import("@marinara-engine/shared");
         const models = MODEL_LISTS.image_generation
           .filter((m) => m.id.startsWith("fal-ai/"))
